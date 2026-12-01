@@ -20,6 +20,9 @@ from dashboard.taxonomy import (
 from .models import CategoryBudget, Expense, ExpenseCreate, MerchantLabel
 from .taxonomy_repository import TaxonomyRepository
 
+# Registers the banking tables in SQLModel.metadata so `create_all` builds them on a fresh database.
+from dashboard.banking import models as _banking_models  # noqa: E402,F401
+
 
 SORTABLE_COLUMNS = {
     "operation_date": Expense.operation_date,
@@ -60,7 +63,15 @@ class DatabaseManager:
     # Columns added after the first release: table -> {column: SQL type and default}. `create_all` only creates
     # missing tables, and this repo has no Alembic, so add them to existing tables here (SQLite and PostgreSQL).
     _ADDED_COLUMNS = {
-        "expense": {"category_source": "TEXT", "category_confidence": "FLOAT", "note": "TEXT"},
+        "expense": {
+            "category_source": "TEXT",
+            "category_confidence": "FLOAT",
+            "note": "TEXT",
+            "account_id": "INTEGER",
+            "source": "TEXT",
+            "external_ref": "TEXT",
+            "transfer_group": "TEXT",
+        },
         "category": {"kind": "TEXT DEFAULT 'expense'"},
     }
 

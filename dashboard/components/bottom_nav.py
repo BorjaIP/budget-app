@@ -2,7 +2,7 @@ import reflex as rx
 
 from .. import styles
 from .icon import icon
-from .nav_items import NAV_ITEMS, is_active
+from .nav_items import BOTTOM_NAV_ITEMS, is_active
 
 
 def _item(href: str, label: str, glyph: str) -> rx.Component:
@@ -30,7 +30,7 @@ def _item(href: str, label: str, glyph: str) -> rx.Component:
 def bottom_nav() -> rx.Component:
     return rx.box(
         rx.hstack(
-            *[_item(href, label, icon) for href, label, icon in NAV_ITEMS],
+            *[_item(href, label, icon) for href, label, icon in BOTTOM_NAV_ITEMS],
             width="100%",
             spacing="0",
             justify="center",

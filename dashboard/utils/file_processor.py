@@ -42,6 +42,7 @@ class FileProcessor:
                     amount=r["amount"],
                     balance=r["balance"],
                     bank_name=r["bank_name"],
+                    source="file",
                     dedupe_hash=r["dedupe_hash"],
                     file_source=filename,
                 )

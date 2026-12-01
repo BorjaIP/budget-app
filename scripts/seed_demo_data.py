@@ -9,11 +9,12 @@ existing file and never reads the real database.
 import hashlib
 import random
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from sqlmodel import Session, SQLModel, create_engine
 
+from dashboard.banking.models import Account, BankConnection, SyncRun
 from dashboard.database.models import CategoryBudget, Expense
 from dashboard.taxonomy import DEFAULT_TAXONOMY
 
@@ -94,6 +95,24 @@ def _row(rng: random.Random, day: date, concept: str, amount: float, category: s
     )
 
 
+def seed_bank_connections(session: Session) -> None:
+    """Two invented bank connections for the Cuentas page: one active, one that must be authorised again."""
+    now = datetime.now().replace(microsecond=0)
+    active = BankConnection(aspsp_name="Banco Demo", aspsp_country="ES", valid_until=now + timedelta(days=170))
+    expired = BankConnection(aspsp_name="Banco Ejemplo", aspsp_country="ES", status="needs_reauth", last_error_code="EXPIRED_SESSION")
+    session.add_all([active, expired])
+    session.commit()
+    accounts = [
+        Account(identification_hash="demo-hash-1", connection_id=active.id, aspsp_name="Banco Demo", aspsp_country="ES", display_name="Cuenta nómina", iban_last4="0042"),
+        Account(identification_hash="demo-hash-2", connection_id=active.id, aspsp_name="Banco Demo", aspsp_country="ES", display_name="Cuenta ahorro", iban_last4="0077"),
+        Account(identification_hash="demo-hash-3", connection_id=expired.id, aspsp_name="Banco Ejemplo", aspsp_country="ES", display_name="Cuenta corriente", iban_last4="1100"),
+    ]
+    session.add_all(accounts)
+    session.commit()
+    session.add(SyncRun(account_id=accounts[0].id, started_at=now - timedelta(hours=3), finished_at=now - timedelta(hours=3), api_calls=2, fetched=12, inserted=4))
+    session.commit()
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         sys.exit(__doc__)
@@ -111,6 +130,7 @@ def main() -> None:
             for name, limit in {"Vivienda": 800.0, "Gastos diarios": 350.0, "Ocio": 60.0, "Transporte": 200.0}.items()
         )
         session.commit()
+        seed_bank_connections(session)
     print(f"seeded {len(rows)} synthetic expenses into {target}")
 
 

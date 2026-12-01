@@ -28,6 +28,9 @@ _TAGS = {
     "note": "ChatBubbleIcon",
     "pie-chart": "PieChartIcon",
     "info-circled": "InfoCircledIcon",
+    "accounts": "CardStackIcon",
+    "lock": "LockClosedIcon",
+    "reload": "ReloadIcon",
 }
 
 

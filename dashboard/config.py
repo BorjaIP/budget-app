@@ -34,6 +34,16 @@ class Settings(BaseSettings):
     llm_confidence_threshold: float = 0.6
 
     # ------------------------------------------------------------------
+    # Enable Banking (bank sync). Empty values turn it off; the key file lives outside the repo, mode 0600.
+    # ------------------------------------------------------------------
+    enable_banking_app_id: str = ""
+    enable_banking_key_path: str = ""
+    # Where the bank sends the browser back; it must be one of the application's allowed redirect URLs.
+    enable_banking_redirect_url: str = "http://localhost:3000/banking/callback"
+    # A scheduled sync skips accounts synced more recently than this (two runs a day fit the 4-calls budget).
+    banking_sync_hours: int = 12
+
+    # ------------------------------------------------------------------
     # Reflex / runtime
     # ------------------------------------------------------------------
     uploaded_files_dir: str = "data/uploaded_files"

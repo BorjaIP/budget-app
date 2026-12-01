@@ -254,6 +254,12 @@ def settings() -> rx.Component:
             "Ajustes",
             "Las categorías con las que se etiqueta cada movimiento y lo que la app ha aprendido de tus correcciones. "
             "El modelo local usa las categorías (y sus descripciones) para categorizar.",
+            # The bottom bar has no room for Cuentas, so phones reach it from here.
+            rx.link(
+                rx.button("Cuentas bancarias", variant="soft", color_scheme="gray"),
+                href="/accounts",
+                display=["block", "block", "none", "none", "none"],
+            ),
         ),
         rx.tabs.root(
             rx.tabs.list(

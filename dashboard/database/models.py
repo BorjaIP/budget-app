@@ -21,6 +21,10 @@ class ExpenseBase(SQLModel):
     category_confidence: Optional[float] = Field(
         default=None, description="Model confidence in 0..1; set only for llm-assigned categories"
     )
+    account_id: Optional[int] = Field(default=None, description="Linked bank account (banking.Account)")
+    source: Optional[str] = Field(default=None, description="file | bank; empty on rows imported before banking")
+    external_ref: Optional[str] = Field(default=None, description="Bank entry_reference of a synced row")
+    transfer_group: Optional[str] = Field(default=None, description="Shared by both legs of a transfer between own accounts")
 
 
 class Expense(ExpenseBase, table=True):

@@ -9,13 +9,14 @@ existing file and never reads the real database.
 import hashlib
 import random
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from sqlmodel import Session, SQLModel, create_engine
 
+from dashboard.banking.models import Account, BankConnection, SyncRun
 from dashboard.database.models import CategoryBudget, Expense
-from dashboard.llm.llm_call import CATEGORY_TAXONOMY
+from dashboard.taxonomy import DEFAULT_TAXONOMY
 
 # (category, subcategory, concepts, typical amount range, monthly occurrences)
 SPENDING = [
@@ -50,18 +51,21 @@ def month_start(anchor: date, back: int) -> date:
 
 
 def build_rows(rng: random.Random) -> list[Expense]:
-    assert all(c in CATEGORY_TAXONOMY and s in CATEGORY_TAXONOMY[c] for c, s, *_ in SPENDING)
+    assert all(c in DEFAULT_TAXONOMY and s in DEFAULT_TAXONOMY[c] for c, s, *_ in SPENDING)
     rows: list[Expense] = []
     for back in range(MONTHS - 1, -1, -1):
         start = month_start(ANCHOR, back)
         days = 28 if back else ANCHOR.day
         pay_day = min(27, days)
-        rows.append(_row(rng, start + timedelta(days=pay_day - 1), INCOME[0][0], rng.uniform(*INCOME[0][1]), None, None))
+        rows.append(_row(rng, start + timedelta(days=pay_day - 1), INCOME[0][0], rng.uniform(*INCOME[0][1]), "Nómina", None))
         if rng.random() < 0.3:
             rows.append(_row(rng, start + timedelta(days=rng.randrange(days)), INCOME[1][0], rng.uniform(*INCOME[1][1]), None, None))
         for category, sub, concepts, (low, high), times in SPENDING:
             for _ in range(times):
-                day = start + timedelta(days=rng.randrange(days))
+                if times == 1 and len(concepts) == 1:  # a monthly bill arrives on the same day every month
+                    day = start + timedelta(days=min(sum(map(ord, concepts[0])) % 27, days - 1))
+                else:
+                    day = start + timedelta(days=rng.randrange(days))
                 rows.append(_row(rng, day, rng.choice(concepts), -rng.uniform(low, high), category, sub))
     rows.sort(key=lambda r: r.operation_date)
     balance = 3200.0
@@ -91,6 +95,24 @@ def _row(rng: random.Random, day: date, concept: str, amount: float, category: s
     )
 
 
+def seed_bank_connections(session: Session) -> None:
+    """Two invented bank connections for the Cuentas page: one active, one that must be authorised again."""
+    now = datetime.now().replace(microsecond=0)
+    active = BankConnection(aspsp_name="Banco Demo", aspsp_country="ES", valid_until=now + timedelta(days=170))
+    expired = BankConnection(aspsp_name="Banco Ejemplo", aspsp_country="ES", status="needs_reauth", last_error_code="EXPIRED_SESSION")
+    session.add_all([active, expired])
+    session.commit()
+    accounts = [
+        Account(identification_hash="demo-hash-1", connection_id=active.id, aspsp_name="Banco Demo", aspsp_country="ES", display_name="Cuenta nómina", iban_last4="0042"),
+        Account(identification_hash="demo-hash-2", connection_id=active.id, aspsp_name="Banco Demo", aspsp_country="ES", display_name="Cuenta ahorro", iban_last4="0077"),
+        Account(identification_hash="demo-hash-3", connection_id=expired.id, aspsp_name="Banco Ejemplo", aspsp_country="ES", display_name="Cuenta corriente", iban_last4="1100"),
+    ]
+    session.add_all(accounts)
+    session.commit()
+    session.add(SyncRun(account_id=accounts[0].id, started_at=now - timedelta(hours=3), finished_at=now - timedelta(hours=3), api_calls=2, fetched=12, inserted=4))
+    session.commit()
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         sys.exit(__doc__)
@@ -108,6 +130,7 @@ def main() -> None:
             for name, limit in {"Vivienda": 800.0, "Gastos diarios": 350.0, "Ocio": 60.0, "Transporte": 200.0}.items()
         )
         session.commit()
+        seed_bank_connections(session)
     print(f"seeded {len(rows)} synthetic expenses into {target}")
 
 

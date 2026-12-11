@@ -220,3 +220,6 @@ reflex.lock/
 
 # Personal notes (not shared)
 TODO.md
+
+# Enable Banking application keys: they live outside the repo, never commit one
+*.pem

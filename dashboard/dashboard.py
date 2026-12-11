@@ -3,6 +3,7 @@ import logging
 import reflex as rx
 
 from dashboard import styles
+from dashboard.banking import page as banking_page  # noqa: F401
 from dashboard.config import settings as app_settings
 from dashboard.expenses import page as expenses_page  # noqa: F401
 from dashboard.pages import *  # noqa: F401,F403

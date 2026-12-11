@@ -8,7 +8,10 @@ import reflex as rx
 from dashboard.anomalies import UnusualRow, find_unusual
 from dashboard.database.operations import db_manager
 from dashboard.expenses.state import TableState
+from dashboard.overview_data import build_overview
 from dashboard.periods import DEFAULT_PRESET, PRESETS, delta_percent, resolve_period
+from dashboard.recurring import RecurringRow, find_recurring
+from dashboard.taxonomy_state import category_color
 
 logger = logging.getLogger(__name__)
 
@@ -47,8 +50,22 @@ class StatsState(rx.State):
     prev_spending: float | None = None
     review_count: int = 0
     latest_date: str = ""
+    saved_total: float = 0.0
     daily_mode: bool = False
     unusual: list[UnusualRow] = []
+    # overview pictures and numbers (see overview_data.py)
+    segments: list[dict] = []
+    donut_svg: str = ""
+    sankey_svg: str = ""
+    pace_data: list[dict] = []
+    movers_rows: list[dict] = []
+    insight_lines: list[str] = []
+    upcoming_rows: list[RecurringRow] = []
+    upcoming_total_fmt: str = ""
+    spark_income: list[dict] = []
+    spark_spending: list[dict] = []
+    spark_balance: list[dict] = []
+    spark_rate: list[dict] = []
     data_range_label: str = ""
     chart_data: list[dict] = []
     category_breakdown: list[dict] = []
@@ -56,6 +73,51 @@ class StatsState(rx.State):
     recent_expenses: list[RecentRow] = []
     is_loading: bool = False
     load_error: bool = False
+
+    def _load_overview(self, expenses, saving, period, max_date, breakdown) -> None:
+        income = sum(d["income"] for d in self.chart_data)
+        spending = sum(d["spending"] for d in self.chart_data)
+        rate = (income - spending) / income * 100 if income > 0 else None
+        colors = {c.name: category_color(c.name) for c in db_manager.taxonomy.load()}
+        colors["Sin categorizar"] = "gray"
+        previous = (
+            db_manager.get_category_breakdown(date_from=period.prev_from, date_to=period.prev_to)
+            if period.prev_from
+            else []
+        )
+        overview = build_overview(
+            expenses=expenses,
+            saving=saving,
+            date_from=period.date_from,
+            date_to=period.date_to,
+            prev_from=period.prev_from,
+            prev_to=period.prev_to,
+            anchor=max_date,
+            breakdown=breakdown,
+            previous_breakdown=previous,
+            income_breakdown=db_manager.get_income_breakdown(period.date_from, period.date_to),
+            saved=self.saved_total,
+            spending_total=spending,
+            previous_spending=self.prev_spending,
+            savings_rate=rate,
+            recurring=find_recurring([e for e in expenses if e.category not in saving]),
+            colors=colors,
+        )
+        self.segments = overview["segments"]
+        self.donut_svg = overview["donut_svg"]
+        self.sankey_svg = overview["sankey_svg"]
+        self.pace_data = overview["pace"]
+        self.movers_rows = overview["movers"]
+        self.insight_lines = overview["insights"]
+        self.upcoming_rows = overview["upcoming"]
+        self.upcoming_total_fmt = _format_currency(overview["upcoming_total"]) if overview["upcoming"] else ""
+        recent = self.chart_data[-24:]
+        self.spark_income = [{"v": d["income"]} for d in recent]
+        self.spark_spending = [{"v": d["spending"]} for d in recent]
+        self.spark_balance = [{"v": d["balance"]} for d in recent]
+        self.spark_rate = [
+            {"v": round((d["income"] - d["spending"]) / d["income"] * 100, 1) if d["income"] > 0 else 0.0} for d in recent
+        ]
 
     @rx.var(cache=True)
     def preset_value(self) -> str:
@@ -78,6 +140,7 @@ class StatsState(rx.State):
             period = resolve_period(self.period, max_date)
             date_from, date_to = period.date_from, period.date_to
             expenses = db_manager.get_all_expenses()
+            saving = db_manager.saving_category_names()  # transfers to savings are neither income nor spending
 
             # Daily buckets when a single month is selected, monthly otherwise
             # (a full year of daily points overlaps and becomes unreadable).
@@ -95,11 +158,12 @@ class StatsState(rx.State):
                 if date_to and op_date > date_to:
                     continue
                 bucket = op_date[:7] if monthly else op_date
-                if expense.amount > 0:
-                    income[bucket] += expense.amount
-                else:
-                    spending[bucket] += abs(expense.amount)
-                # expenses are ordered newest-first, so the first hit per
+                if expense.category not in saving:
+                    if expense.amount > 0:
+                        income[bucket] += expense.amount
+                    else:
+                        spending[bucket] += abs(expense.amount)
+                # transfers still count for the balance. Expenses are ordered newest-first, so the first hit per
                 # bucket is already its most recent balance.
                 if bucket not in balance:
                     balance[bucket] = expense.balance
@@ -123,7 +187,8 @@ class StatsState(rx.State):
             else:
                 self.prev_income = self.prev_spending = None
             self.review_count = db_manager.count_to_review()
-            self.unusual = find_unusual(expenses, max_date)
+            self.saved_total = db_manager.get_saving_transfers(date_from, date_to)
+            self.unusual = find_unusual([e for e in expenses if e.category not in saving], max_date)
 
             breakdown = db_manager.get_category_breakdown(date_from=date_from, date_to=date_to)
             breakdown_total = sum(row["value"] for row in breakdown) or 1.0
@@ -149,6 +214,7 @@ class StatsState(rx.State):
                     limit=8, date_from=date_from, date_to=date_to
                 )
             ]
+            self._load_overview(expenses, saving, period, max_date, breakdown)
             self.recent_expenses = [
                 RecentRow(
                     id=e.id or 0,
@@ -169,6 +235,8 @@ class StatsState(rx.State):
             self.top_concepts = []
             self.recent_expenses = []
             self.unusual = []
+            self.segments, self.donut_svg, self.sankey_svg, self.pace_data = [], "", "", []
+            self.movers_rows, self.insight_lines, self.upcoming_rows = [], [], []
         finally:
             self.is_loading = False
 
@@ -225,6 +293,15 @@ class StatsState(rx.State):
         )
 
     @rx.var(cache=True)
+    def saved_note(self) -> str:
+        """What went to (or came back from) savings accounts the app does not see."""
+        if abs(self.saved_total) < 0.005:
+            return ""
+        if self.saved_total > 0:
+            return f"{_format_currency(self.saved_total)} traspasados a ahorro"
+        return f"{_format_currency(-self.saved_total)} recuperados de ahorro"
+
+    @rx.var(cache=True)
     def income_delta(self) -> str:
         return _delta_label(self.total_income, self.prev_income)
 
@@ -252,7 +329,7 @@ class StatsState(rx.State):
         period = resolve_period(self.period, self.latest_date or None)
         return [
             TableState.drill_down(category, period.date_from or "", period.date_to or "", "expense"),
-            rx.redirect("/expenses"),
+            rx.redirect("/transactions"),
         ]
 
     @rx.event
@@ -261,14 +338,14 @@ class StatsState(rx.State):
         period = resolve_period(self.period, self.latest_date or None)
         return [
             TableState.drill_down_search(concept, period.date_from or "", period.date_to or ""),
-            rx.redirect("/expenses"),
+            rx.redirect("/transactions"),
         ]
 
     @rx.event
     def review_pending(self):
         return [
             TableState.drill_down_review,
-            rx.redirect("/expenses"),
+            rx.redirect("/transactions"),
         ]
 
 

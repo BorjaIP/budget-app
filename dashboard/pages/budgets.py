@@ -10,7 +10,7 @@ from ..components.empty_state import empty_state
 from ..components.notice import error_notice
 from ..components.page_header import page_header
 from ..database.operations import db_manager
-from ..llm.llm_call import CATEGORY_TAXONOMY
+from ..taxonomy import category_names
 from ..periods import resolve_period
 from ..recurring import RecurringRow, find_recurring
 from ..templates import template
@@ -43,9 +43,9 @@ class BudgetState(rx.State):
                 row["name"]: row["value"]
                 for row in db_manager.get_category_breakdown(period.date_from, period.date_to)
             }
-            self.recurring = find_recurring(db_manager.get_all_expenses())
+            self.recurring = find_recurring(db_manager.get_all_expenses(exclude_saving=True))
             self.recurring_total_fmt = _money(sum(r.amount for r in self.recurring))
-            self.rows = build_rows(list(CATEGORY_TAXONOMY), db_manager.get_budgets(), spending)
+            self.rows = build_rows(category_names(db_manager.taxonomy.load(), "expense"), db_manager.get_budgets(), spending)
         except Exception:
             logger.exception("Could not load the budgets")
             self.load_error = True
@@ -135,8 +135,16 @@ def _recurring_row(row: RecurringRow) -> rx.Component:
     return rx.table.row(
         rx.table.row_header_cell(row.concept),
         rx.table.cell(rx.text(row.months, class_name="num"), justify="end"),
-        rx.table.cell(rx.text(row.last_date_fmt, class_name="num"), justify="end"),
-        rx.table.cell(rx.text(row.amount_fmt, weight="medium", class_name="num"), justify="end"),
+        rx.table.cell(rx.text(row.next_date_fmt, class_name="num"), justify="end"),
+        rx.table.cell(
+            rx.text(
+                row.estimate_fmt,
+                weight="medium",
+                class_name="num",
+                title=rx.cond(row.variable, "Varía cada mes: " + row.range_fmt, "Importe fijo"),
+            ),
+            justify="end",
+        ),
     )
 
 
@@ -145,7 +153,7 @@ def _recurring_card() -> rx.Component:
         BudgetState.recurring.length() > 0,
         card(
             rx.text(
-                "Unos " + BudgetState.recurring_total_fmt + " al mes en cargos que se repiten.",
+                "Unos " + BudgetState.recurring_total_fmt + " al mes en cargos que se repiten. «≈» marca los que varían cada mes.",
                 size="2",
                 color=rx.color("gray", 11),
                 margin_bottom="0.75rem",
@@ -156,8 +164,8 @@ def _recurring_card() -> rx.Component:
                         rx.table.row(
                             rx.table.column_header_cell("Concepto"),
                             rx.table.column_header_cell("Meses", justify="end"),
-                            rx.table.column_header_cell("Último cargo", justify="end"),
-                            rx.table.column_header_cell("Importe", justify="end"),
+                            rx.table.column_header_cell("Próximo cargo", justify="end"),
+                            rx.table.column_header_cell("Estimado", justify="end"),
                         )
                     ),
                     rx.table.body(rx.foreach(BudgetState.recurring, _recurring_row)),
@@ -195,7 +203,7 @@ def budgets() -> rx.Component:
             empty_state(
                 "cloud-upload",
                 "Aún no hay datos",
-                "Sube un extracto bancario en la sección Gastos para fijar presupuestos.",
+                "Sube un extracto bancario en la sección Transacciones para fijar presupuestos.",
             ),
         ),
         _recurring_card(),
